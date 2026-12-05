@@ -1,0 +1,85 @@
+import cv2
+import mediapipe as mp
+
+
+CAMERA_ID = 0
+FRAME_WIDTH = 1200
+FRAME_HEIGHT = 600
+MODEL_PATH = "hand_landmarker.task"
+
+# --- Настройка детектора (новый API) ---
+BaseOptions = mp.tasks.BaseOptions
+HandLandmarker = mp.tasks.vision.HandLandmarker
+HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
+VisionRunningMode = mp.tasks.vision.RunningMode
+
+# --- Ручная отрисовка (вместо drawing_utils) ---
+# Список связей для руки (индексы точек)
+HAND_CONNECTIONS = [
+    (0, 1), (1, 2), (2, 3), (3, 4),  # Большой палец
+    (0, 5), (5, 6), (6, 7), (7, 8),  # Указательный
+    (5, 9), (9, 10), (10, 11), (11, 12),  # Средний
+    (9, 13), (13, 14), (14, 15), (15, 16),  # Безымянный
+    (13, 17), (17, 18), (18, 19), (19, 20),  # Мизинец
+    (0, 17)  # Ладонь
+]
+
+
+def draw_hand_landmarks(frame, hand_landmarks):
+    h, w = frame.shape[:2]
+    points = []
+    for lm in hand_landmarks:
+        cx, cy = int(lm.x * w), int(lm.y * h)
+        points.append((cx, cy))
+
+    # Рисуем линии (цвет (0,150,230) как в вашем line_style)
+    for start_idx, end_idx in HAND_CONNECTIONS:
+        if start_idx < len(points) and end_idx < len(points):
+            cv2.line(frame, points[start_idx], points[end_idx], (0, 150, 230), 2)
+
+    # Рисуем точки (цвет (0,0,255) как в вашем hands_style)
+    for point in points:
+        cv2.circle(frame, point, 4, (0, 0, 255), -1)
+
+
+cap = cv2.VideoCapture(CAMERA_ID, cv2.CAP_DSHOW)
+cap.set(cv2.CAP_PROP_FRAME_WIDTH, FRAME_WIDTH)
+cap.set(cv2.CAP_PROP_FRAME_HEIGHT, FRAME_HEIGHT)
+
+if not cap.isOpened():
+    raise IOError("Couldn't open webcam or video")
+
+options = HandLandmarkerOptions(
+    base_options=BaseOptions(model_asset_path=MODEL_PATH),
+    running_mode=VisionRunningMode.VIDEO,
+    num_hands=2,
+    min_hand_detection_confidence=0.6,
+    min_tracking_confidence=0.6,
+)
+
+with HandLandmarker.create_from_options(options) as landmarker:
+    frame_timestamp_ms = 0
+
+    while True:
+        success, frame = cap.read()
+        if not success:
+            print("Ошибка при получении кадра")
+            break
+
+        frame = cv2.flip(frame, 1)
+        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
+        frame_timestamp_ms += 33
+        result = landmarker.detect_for_video(mp_image, frame_timestamp_ms)
+
+        if result.hand_landmarks:
+            for hand_landmarks in result.hand_landmarks:
+                draw_hand_landmarks(frame, hand_landmarks)
+
+        cv2.imshow("Hand Tracking", frame)
+        if cv2.waitKey(1) & 0xFF == ord('q'):
+            break
+
+cap.release()
+cv2.destroyAllWindows()
