@@ -1,0 +1,123 @@
+import cv2
+import mediapipe as mp
+
+CAMERA_ID = 0
+FRAME_WIDTH = 1280
+FRAME_HEIGHT = 720
+
+# Инициализация MediaPipe
+mp_hands = mp.solutions.hands
+mp_draw = mp.solutions.drawing_utils
+
+# Скелет кисти
+HAND_CONNECTIONS = mp_hands.HAND_CONNECTIONS
+
+# Настройки отображения
+hand_style = mp_draw.DrawingSpec(
+    color=(0, 255, 180),
+    thickness=2,
+    circle_radius=4
+)
+
+line_style = mp_draw.DrawingSpec(
+    color=(80, 150, 255),
+    thickness=3,
+    circle_radius=2
+)
+
+# Кончики пальцев
+FINGER_TIPS = {
+    "THUMB": 4,
+    "INDEX": 8,
+    "MIDDLE": 12,
+    "RING": 16,
+    "PINKY": 20
+}
+
+cap = cv2.VideoCapture(
+    CAMERA_ID,
+    cv2.CAP_AVFOUNDATION
+)
+
+cap.set(cv2.CAP_PROP_FRAME_WIDTH, FRAME_WIDTH)
+cap.set(cv2.CAP_PROP_FRAME_HEIGHT, FRAME_HEIGHT)
+
+if not cap.isOpened():
+    raise RuntimeError("Не удалось открыть веб-камеру")
+
+hands = mp_hands.Hands(
+    static_image_mode=False,
+    max_num_hands=2,
+    model_complexity=1,
+    min_detection_confidence=0.7,
+    min_tracking_confidence=0.7
+)
+
+previous_time = 0
+
+while True:
+
+    success, frame = cap.read()
+
+    if not success:
+        print("Ошибка получения кадра")
+        break
+
+    # Зеркальное отображение
+    frame = cv2.flip(frame, 1)
+
+    # OpenCV BGR -> MediaPipe RGB
+    rgb_frame = cv2.cvtColor(
+        frame,
+        cv2.COLOR_BGR2RGB
+    )
+
+    # Распознавание рук
+    results = hands.process(rgb_frame)
+
+    if results.multi_hand_landmarks:
+
+        for hand_index, hand_landmarks in enumerate(
+            results.multi_hand_landmarks
+        ):
+
+            # Рисуем скелет
+            mp_draw.draw_landmarks(
+                frame,
+                hand_landmarks,
+                HAND_CONNECTIONS,
+                hand_style,
+                line_style
+            )
+
+            landmarks = hand_landmarks.landmark
+            wrist = landmarks[0]
+            # Нумерация всех точек кисти
+            for point_id, point in enumerate(landmarks):
+
+                px = int(point.x * FRAME_WIDTH)
+                py = int(point.y * FRAME_HEIGHT)
+
+                cv2.putText(
+                    frame,
+                    str(point_id),
+                    (px + 5, py - 5),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.35,
+                    (255, 255, 0),
+                    1
+                )
+
+    cv2.imshow(
+        "REI | HAND TRACKING SYSTEM",
+        frame
+    )
+
+    if cv2.waitKey(1) & 0xFF == ord("q"):
+        break
+
+cap.release()
+hands.close()
+cv2.destroyAllWindows()
+
+print("Hand Tracking stopped.")
